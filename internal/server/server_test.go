@@ -44,13 +44,13 @@ func TestHandleRun(t *testing.T) {
 			return &adapter.Response{Output: "ran: " + prompt}, nil
 		},
 	})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"hello"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
@@ -67,7 +67,7 @@ func TestHandleRun(t *testing.T) {
 
 func TestHTTPHookEventsIngestListAndClear(t *testing.T) {
 	registry := adapter.NewRegistryFromAdapters(fakeAdapter{name: "fake"})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{MaxHookEvents: 2})
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{MaxHookEvents: 2})
 
 	for _, body := range []string{
 		`{"source":"gemini-cli","layer":"fetch","phase":"request","request_id":"1","method":"POST","url":"https://example.test/one"}`,
@@ -76,7 +76,7 @@ func TestHTTPHookEventsIngestListAndClear(t *testing.T) {
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/api/hooks/http", strings.NewReader(body))
 		rec := httptest.NewRecorder()
-		s.httpServer.Handler.ServeHTTP(rec, req)
+		s.Router().ServeHTTP(rec, req)
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("ingest status = %d: %s", rec.Code, rec.Body.String())
 		}
@@ -84,7 +84,7 @@ func TestHTTPHookEventsIngestListAndClear(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/hooks/http", nil)
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -98,21 +98,21 @@ func TestHTTPHookEventsIngestListAndClear(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/hooks/http", nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("clear status = %d: %s", rec.Code, rec.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodGet, "/api/hooks/http", nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
-	if rec.Body.String() != "[]\n" {
+	s.Router().ServeHTTP(rec, req)
+	if got := strings.TrimSpace(rec.Body.String()); got != "[]" {
 		t.Fatalf("events were not cleared: %s", rec.Body.String())
 	}
 }
 
 func TestHTTPHookEventsAreRedactedBySidecar(t *testing.T) {
 	registry := adapter.NewRegistryFromAdapters(fakeAdapter{name: "fake"})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	body := `{
 		"source":"gemini-cli",
@@ -130,14 +130,14 @@ func TestHTTPHookEventsAreRedactedBySidecar(t *testing.T) {
 	}`
 	req := httptest.NewRequest(http.MethodPost, "/api/hooks/http", strings.NewReader(body))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("ingest status = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/hooks/http", nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if leaked := rec.Body.String(); strings.Contains(leaked, "abc.secret") || strings.Contains(leaked, "api-secret") || strings.Contains(leaked, "token-secret") || strings.Contains(leaked, "another.secret") {
 		t.Fatalf("hook event leaked sensitive data: %s", leaked)
@@ -158,13 +158,13 @@ func TestHandleStream(t *testing.T) {
 			return ch, nil
 		},
 	})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/stream", strings.NewReader(`{"tool":"fake","prompt":"hello"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
@@ -191,11 +191,11 @@ func TestSessionEndpoints(t *testing.T) {
 			return &adapter.Response{Output: prompt}, nil
 		},
 	})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"hello"}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("run status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -207,7 +207,7 @@ func TestSessionEndpoints(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -222,28 +222,28 @@ func TestSessionEndpoints(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodGet, "/api/sessions/"+runResp.SessionID, nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get status = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodPost, "/api/sessions/"+runResp.SessionID+"/cancel", nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("cancel status = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/sessions/"+runResp.SessionID, nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete status = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/sessions/"+runResp.SessionID, nil)
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("get deleted status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -251,11 +251,11 @@ func TestSessionEndpoints(t *testing.T) {
 
 func TestUnknownToolErrorCode(t *testing.T) {
 	registry := adapter.NewRegistryFromAdapters(fakeAdapter{name: "fake"})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"missing","prompt":"hello"}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected not found, got %d", rec.Code)
@@ -271,11 +271,11 @@ func TestUnknownToolErrorCode(t *testing.T) {
 
 func TestUnavailableToolErrorCode(t *testing.T) {
 	registry := adapter.NewRegistryFromAdapters(unavailableAdapter{fakeAdapter{name: "fake"}})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"hello"}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected service unavailable, got %d", rec.Code)
@@ -291,12 +291,12 @@ func TestUnavailableToolErrorCode(t *testing.T) {
 
 func TestLocalOriginPreflight(t *testing.T) {
 	registry := adapter.NewRegistryFromAdapters(fakeAdapter{name: "fake"})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodOptions, "/api/run", nil)
 	req.Header.Set("Origin", "http://localhost:3000")
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("expected no content, got %d", rec.Code)
@@ -311,13 +311,13 @@ func TestLocalOriginPreflight(t *testing.T) {
 
 func TestRejectsNonLocalBrowserOrigin(t *testing.T) {
 	registry := adapter.NewRegistryFromAdapters(fakeAdapter{name: "fake"})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	req.Header.Set("Origin", "https://example.com")
 	rec := httptest.NewRecorder()
 
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected forbidden for non-local origin, got %d", rec.Code)
@@ -326,12 +326,12 @@ func TestRejectsNonLocalBrowserOrigin(t *testing.T) {
 
 func TestStructuredErrorResponse(t *testing.T) {
 	registry := adapter.NewRegistryFromAdapters(fakeAdapter{name: "fake"})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake"}`))
 	rec := httptest.NewRecorder()
 
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected bad request, got %d", rec.Code)
@@ -353,11 +353,11 @@ func TestRequiresBearerTokenWhenConfigured(t *testing.T) {
 			return &adapter.Response{Output: "ok"}, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "secret"})
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "secret"})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"hello"}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected unauthorized without token, got %d", rec.Code)
 	}
@@ -365,7 +365,7 @@ func TestRequiresBearerTokenWhenConfigured(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"hello"}`))
 	req.Header.Set("Authorization", "Bearer secret")
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected authorized request to pass, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -378,13 +378,13 @@ func TestGeminiEndpointAcceptsKeyQueryWhenAuthTokenConfigured(t *testing.T) {
 			return &adapter.Response{Output: "ok"}, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "secret"})
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "secret"})
 
 	req := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/gemini-2.5-flash:generateContent?key=secret", strings.NewReader(`{
 		"contents": [{"parts": [{"text": "hello"}]}]
 	}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected key query auth to pass, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -397,7 +397,7 @@ func TestRunRequestValidationLimits(t *testing.T) {
 			return &adapter.Response{Output: "ok"}, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{
 		MaxRequestBytes: 64,
 		MaxPromptBytes:  5,
 	})
@@ -416,7 +416,7 @@ func TestRunRequestValidationLimits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
-			s.httpServer.Handler.ServeHTTP(rec, req)
+			s.Router().ServeHTTP(rec, req)
 			if rec.Code != tt.want {
 				t.Fatalf("expected status %d, got %d: %s", tt.want, rec.Code, rec.Body.String())
 			}
@@ -435,7 +435,7 @@ func TestConcurrentRunLimit(t *testing.T) {
 			return &adapter.Response{Output: "ok"}, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{MaxConcurrentRuns: 1})
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{MaxConcurrentRuns: 1})
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -443,7 +443,7 @@ func TestConcurrentRunLimit(t *testing.T) {
 		defer wg.Done()
 		req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"one"}`))
 		rec := httptest.NewRecorder()
-		s.httpServer.Handler.ServeHTTP(rec, req)
+		s.Router().ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Errorf("first request status = %d: %s", rec.Code, rec.Body.String())
 		}
@@ -453,7 +453,7 @@ func TestConcurrentRunLimit(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"two"}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected too many requests, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -481,7 +481,7 @@ func TestStreamHoldsConcurrentRunSlot(t *testing.T) {
 			return ch, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{MaxConcurrentRuns: 1})
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{MaxConcurrentRuns: 1})
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -489,7 +489,7 @@ func TestStreamHoldsConcurrentRunSlot(t *testing.T) {
 		defer wg.Done()
 		req := httptest.NewRequest(http.MethodPost, "/api/stream", strings.NewReader(`{"tool":"fake","prompt":"one"}`))
 		rec := httptest.NewRecorder()
-		s.httpServer.Handler.ServeHTTP(rec, req)
+		s.Router().ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Errorf("stream status = %d: %s", rec.Code, rec.Body.String())
 		}
@@ -498,7 +498,7 @@ func TestStreamHoldsConcurrentRunSlot(t *testing.T) {
 	<-started
 	req := httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"two"}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected too many requests while stream is active, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -508,7 +508,7 @@ func TestStreamHoldsConcurrentRunSlot(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodPost, "/api/run", strings.NewReader(`{"tool":"fake","prompt":"three"}`))
 	rec = httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("run slot was not released after stream completion: %d %s", rec.Code, rec.Body.String())
 	}
@@ -524,11 +524,11 @@ func TestStreamChunkErrorUsesJSONPayload(t *testing.T) {
 			return ch, nil
 		},
 	})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/stream", strings.NewReader(`{"tool":"fake","prompt":"hello"}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
@@ -549,7 +549,7 @@ func TestGeminiGenerateContentCompatibleEndpoint(t *testing.T) {
 			return &adapter.Response{Output: "gemini said hello"}, nil
 		},
 	})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	body := `{
 		"systemInstruction": {"parts": [{"text": "You are concise."}]},
@@ -559,7 +559,7 @@ func TestGeminiGenerateContentCompatibleEndpoint(t *testing.T) {
 	}`
 	req := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/gemini-2.5-flash:generateContent?key=test", strings.NewReader(body))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
@@ -591,13 +591,13 @@ func TestGeminiStreamGenerateContentCompatibleEndpoint(t *testing.T) {
 			return ch, nil
 		},
 	})
-	s := New(registry, session.NewManager(registry), "127.0.0.1", 0)
+	s := NewGinServer(registry, session.NewManager(registry), "127.0.0.1", 0)
 
 	req := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=test", strings.NewReader(`{
 		"contents": [{"parts": [{"text": "hello"}]}]
 	}`))
 	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
+	s.Router().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())

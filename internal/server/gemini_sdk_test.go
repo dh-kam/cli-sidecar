@@ -21,8 +21,8 @@ func TestGoGeminiSDKGenerateContentAgainstSidecar(t *testing.T) {
 			return &adapter.Response{Output: "sdk generate ok"}, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "sdk-key"})
-	httpServer := httptest.NewServer(s.httpServer.Handler)
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "sdk-key"})
+	httpServer := httptest.NewServer(s.Router())
 	defer httpServer.Close()
 
 	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
@@ -66,8 +66,8 @@ func TestGoGeminiSDKStreamGenerateContentAgainstSidecar(t *testing.T) {
 			return ch, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "sdk-key"})
-	httpServer := httptest.NewServer(s.httpServer.Handler)
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "sdk-key"})
+	httpServer := httptest.NewServer(s.Router())
 	defer httpServer.Close()
 
 	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
@@ -108,11 +108,11 @@ func TestGoGeminiSDKGenerateContentWithImageAgainstSidecar(t *testing.T) {
 			return &adapter.Response{Output: "image analyzed ok"}, nil
 		},
 	})
-	s := NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{
+	s := NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{
 		AuthToken:       "sdk-key",
 		MaxRequestBytes: 16 << 20,
 	})
-	httpServer := httptest.NewServer(s.httpServer.Handler)
+	httpServer := httptest.NewServer(s.Router())
 	defer httpServer.Close()
 
 	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{

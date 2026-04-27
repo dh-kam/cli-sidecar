@@ -14,9 +14,9 @@ import (
 	"github.com/Bhattisahb121/cli-sidecar/internal/transformer"
 )
 
-func testServerWithAdapter(fa fakeAdapter) *Server {
+func testServerWithAdapter(fa fakeAdapter) *GinServer {
 	registry := adapter.NewRegistryFromAdapters(fa)
-	return NewWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "test-key"})
+	return NewGinServerWithOptions(registry, session.NewManager(registry), "127.0.0.1", 0, Options{AuthToken: "test-key"})
 }
 
 // --- OpenAI Endpoint Tests ---
@@ -28,7 +28,7 @@ func TestOpenAIChatCompletionsUnary(t *testing.T) {
 			return &adapter.Response{Output: "Hello from AI!"}, nil
 		},
 	})
-	server := httptest.NewServer(s.httpServer.Handler)
+	server := httptest.NewServer(s.Router())
 	defer server.Close()
 
 	body := `{
@@ -84,7 +84,7 @@ func TestOpenAIChatCompletionsStream(t *testing.T) {
 			return ch, nil
 		},
 	})
-	server := httptest.NewServer(s.httpServer.Handler)
+	server := httptest.NewServer(s.Router())
 	defer server.Close()
 
 	body := `{
@@ -126,7 +126,7 @@ func TestOpenAIChatCompletionsStream(t *testing.T) {
 
 func TestOpenAIModels(t *testing.T) {
 	s := testServerWithAdapter(fakeAdapter{name: "gemini"})
-	server := httptest.NewServer(s.httpServer.Handler)
+	server := httptest.NewServer(s.Router())
 	defer server.Close()
 
 	req, _ := http.NewRequest(http.MethodGet, server.URL+"/openai/v1/models", nil)
@@ -157,7 +157,7 @@ func TestAnthropicMessagesUnary(t *testing.T) {
 			return &adapter.Response{Output: "Bonjour!"}, nil
 		},
 	})
-	server := httptest.NewServer(s.httpServer.Handler)
+	server := httptest.NewServer(s.Router())
 	defer server.Close()
 
 	body := `{
@@ -210,7 +210,7 @@ func TestAnthropicMessagesStream(t *testing.T) {
 			return ch, nil
 		},
 	})
-	server := httptest.NewServer(s.httpServer.Handler)
+	server := httptest.NewServer(s.Router())
 	defer server.Close()
 
 	body := `{
@@ -254,7 +254,7 @@ func TestAnthropicMessagesStream(t *testing.T) {
 
 func TestOpenAIAuthWithBearer(t *testing.T) {
 	s := testServerWithAdapter(fakeAdapter{name: "gemini"})
-	server := httptest.NewServer(s.httpServer.Handler)
+	server := httptest.NewServer(s.Router())
 	defer server.Close()
 
 	body := `{"model":"gpt-4.1","messages":[{"role":"user","content":"hi"}]}`
@@ -284,7 +284,7 @@ func TestAnthropicAuthWithXAPIKey(t *testing.T) {
 			return &adapter.Response{Output: "ok"}, nil
 		},
 	})
-	server := httptest.NewServer(s.httpServer.Handler)
+	server := httptest.NewServer(s.Router())
 	defer server.Close()
 
 	body := `{"model":"claude-sonnet-4","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`
