@@ -1,0 +1,199 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// ToolConfig holds settings for a single CLI tool.
+type ToolConfig struct {
+	Name                  string            `json:"name"`
+	Type                  string            `json:"type,omitempty"`
+	Command               string            `json:"command"`
+	Args                  []string          `json:"args"`
+	Env                   map[string]string `json:"env,omitempty"`
+	Enabled               bool              `json:"enabled"`
+	MaxOutputBytes        int64             `json:"max_output_bytes,omitempty"`
+	TmuxTarget            string            `json:"tmux_target,omitempty"`
+	CaptureANSI           bool              `json:"capture_ansi,omitempty"`
+	CaptureLines          int               `json:"capture_lines,omitempty"`
+	SettleMS              int               `json:"settle_ms,omitempty"`
+	RequestTimeoutSeconds int               `json:"request_timeout_seconds,omitempty"`
+	StartupTimeoutSeconds int               `json:"startup_timeout_seconds,omitempty"`
+	PtyRows               uint16            `json:"pty_rows,omitempty"`
+	PtyCols               uint16            `json:"pty_cols,omitempty"`
+	Submit                string            `json:"submit,omitempty"`
+	CancelSequence        string            `json:"cancel_sequence,omitempty"`
+	BracketedPaste        bool              `json:"bracketed_paste,omitempty"`
+}
+
+// Config is the top-level configuration.
+type Config struct {
+	Host              string       `json:"host"`
+	Port              int          `json:"port"`
+	AuthToken         string       `json:"auth_token,omitempty"`
+	MaxRequestBytes   int64        `json:"max_request_bytes"`
+	MaxPromptBytes    int          `json:"max_prompt_bytes"`
+	MaxConcurrentRuns int          `json:"max_concurrent_runs"`
+	SessionTTLSeconds int          `json:"session_ttl_seconds"`
+	MaxHookEvents     int          `json:"max_hook_events,omitempty"`
+	Tools             []ToolConfig `json:"tools"`
+}
+
+const (
+	ToolTypeGeneric = "generic"
+	ToolTypeTmux    = "tmux"
+	ToolTypePty     = "pty"
+
+	DefaultMaxRequestBytes   int64 = 16 << 20 // 16 MiB (supports image uploads)
+	DefaultMaxPromptBytes          = 512 << 10 // 512 KiB
+	DefaultMaxConcurrentRuns       = 4
+	DefaultMaxOutputBytes    int64 = 10 << 20 // 10 MiB
+	DefaultSessionTTLSeconds       = 3600     // 1 hour
+	DefaultMaxHookEvents           = 1000
+	DefaultCaptureLines            = 300
+	DefaultSettleMS                = 800
+	DefaultRequestTimeout          = 600
+	DefaultStartupTimeout          = 30
+	DefaultPtyRows                 = 40
+	DefaultPtyCols                 = 120
+	DefaultSubmit                  = "\r"
+	DefaultCancelSequence          = "\x03"
+)
+
+func DefaultConfigPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "cli-sidecar.json"
+	}
+	return filepath.Join(home, ".config", "cli-sidecar", "config.json")
+}
+
+func DefaultConfig() *Config {
+	return &Config{
+		Host:              "127.0.0.1",
+		Port:              8830,
+		MaxRequestBytes:   DefaultMaxRequestBytes,
+		MaxPromptBytes:    DefaultMaxPromptBytes,
+		MaxConcurrentRuns: DefaultMaxConcurrentRuns,
+		SessionTTLSeconds: DefaultSessionTTLSeconds,
+		MaxHookEvents:     DefaultMaxHookEvents,
+		Tools: []ToolConfig{
+			{
+				Name:           "claude",
+				Command:        "claude",
+				Args:           []string{"-p"},
+				Enabled:        true,
+				MaxOutputBytes: DefaultMaxOutputBytes,
+			},
+			{
+				Name:           "codex",
+				Command:        "codex",
+				Args:           []string{"exec"},
+				Enabled:        true,
+				MaxOutputBytes: DefaultMaxOutputBytes,
+			},
+			{
+				Name:           "gemini",
+				Command:        "gemini",
+				Args:           []string{"-p"},
+				Enabled:        true,
+				MaxOutputBytes: DefaultMaxOutputBytes,
+			},
+			{
+				Name:                  "gemini-tmux",
+				Type:                  ToolTypeTmux,
+				TmuxTarget:            "gemini-cli",
+				Enabled:               true,
+				MaxOutputBytes:        DefaultMaxOutputBytes,
+				RequestTimeoutSeconds: DefaultRequestTimeout,
+			},
+		},
+	}
+}
+
+func Load(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return DefaultConfig(), nil
+	}
+
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+
+	if cfg.Port == 0 {
+		cfg.Port = 8830
+	}
+	if cfg.Host == "" {
+		cfg.Host = "127.0.0.1"
+	}
+	applyDefaults(&cfg)
+
+	return &cfg, nil
+}
+
+func applyDefaults(cfg *Config) {
+	if cfg.MaxRequestBytes <= 0 {
+		cfg.MaxRequestBytes = DefaultMaxRequestBytes
+	}
+	if cfg.MaxPromptBytes <= 0 {
+		cfg.MaxPromptBytes = DefaultMaxPromptBytes
+	}
+	if cfg.MaxConcurrentRuns <= 0 {
+		cfg.MaxConcurrentRuns = DefaultMaxConcurrentRuns
+	}
+	if cfg.SessionTTLSeconds <= 0 {
+		cfg.SessionTTLSeconds = DefaultSessionTTLSeconds
+	}
+	if cfg.MaxHookEvents <= 0 {
+		cfg.MaxHookEvents = DefaultMaxHookEvents
+	}
+	for i := range cfg.Tools {
+		if cfg.Tools[i].Type == "" {
+			cfg.Tools[i].Type = ToolTypeGeneric
+		}
+		if cfg.Tools[i].MaxOutputBytes <= 0 {
+			cfg.Tools[i].MaxOutputBytes = DefaultMaxOutputBytes
+		}
+		if cfg.Tools[i].CaptureLines <= 0 {
+			cfg.Tools[i].CaptureLines = DefaultCaptureLines
+		}
+		if cfg.Tools[i].SettleMS <= 0 {
+			cfg.Tools[i].SettleMS = DefaultSettleMS
+		}
+		if cfg.Tools[i].RequestTimeoutSeconds <= 0 {
+			cfg.Tools[i].RequestTimeoutSeconds = DefaultRequestTimeout
+		}
+		if cfg.Tools[i].StartupTimeoutSeconds <= 0 {
+			cfg.Tools[i].StartupTimeoutSeconds = DefaultStartupTimeout
+		}
+		if cfg.Tools[i].PtyRows <= 0 {
+			cfg.Tools[i].PtyRows = DefaultPtyRows
+		}
+		if cfg.Tools[i].PtyCols <= 0 {
+			cfg.Tools[i].PtyCols = DefaultPtyCols
+		}
+		if cfg.Tools[i].Submit == "" {
+			cfg.Tools[i].Submit = DefaultSubmit
+		}
+		if cfg.Tools[i].CancelSequence == "" {
+			cfg.Tools[i].CancelSequence = DefaultCancelSequence
+		}
+	}
+}
+
+func Save(path string, cfg *Config) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
+}
