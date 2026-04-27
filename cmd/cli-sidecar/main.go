@@ -15,6 +15,7 @@ import (
 
 	"github.com/Bhattisahb121/cli-sidecar/internal/adapter"
 	"github.com/Bhattisahb121/cli-sidecar/internal/config"
+	"github.com/Bhattisahb121/cli-sidecar/internal/mitm"
 	"github.com/Bhattisahb121/cli-sidecar/internal/server"
 	"github.com/Bhattisahb121/cli-sidecar/internal/session"
 )
@@ -23,10 +24,12 @@ const version = "v0.1.0"
 
 // ServerOpts holds CLI flag values that can override config file settings.
 type ServerOpts struct {
-	Config    string `flag:"config"     env:"CLI_SIDECAR_CONFIG"`
-	Host      string `flag:"host"       env:"CLI_SIDECAR_HOST"`
-	Port      int    `flag:"port"       env:"CLI_SIDECAR_PORT"`
-	AuthToken string `flag:"auth-token" env:"CLI_SIDECAR_AUTH_TOKEN"`
+	Config      string `flag:"config"       env:"CLI_SIDECAR_CONFIG"`
+	Host        string `flag:"host"         env:"CLI_SIDECAR_HOST"`
+	Port        int    `flag:"port"         env:"CLI_SIDECAR_PORT"`
+	AuthToken   string `flag:"auth-token"   env:"CLI_SIDECAR_AUTH_TOKEN"`
+	EnableProxy bool   `flag:"enable-proxy" env:"CLI_SIDECAR_ENABLE_PROXY"`
+	ProxyPort   int    `flag:"proxy-port"   env:"CLI_SIDECAR_PROXY_PORT"`
 }
 
 func main() {
@@ -36,7 +39,9 @@ func main() {
 		StringP("config", "c", "", "Path to config file (default: ~/.config/cli-sidecar/config.json)").
 		StringP("host", "H", "", "Bind address (overrides config)").
 		IntP("port", "p", 0, "Listen port (overrides config)").
-		String("auth-token", "", "Bearer token for authentication (overrides config)")
+		String("auth-token", "", "Bearer token for authentication (overrides config)").
+		Bool("enable-proxy", false, "Enable MITM proxy for CLI tool HTTP traffic capture").
+		Int("proxy-port", 8831, "MITM proxy listen port")
 
 	rootCmd := &cobra.Command{
 		Use:           "cli-sidecar",
@@ -122,6 +127,39 @@ func runServer(opts *ServerOpts) error {
 		MaxHookEvents:     cfg.MaxHookEvents,
 	})
 
+	// Start MITM proxy if enabled
+	var mitmProxy *mitm.Proxy
+	if opts.EnableProxy {
+		ca, err := mitm.GenerateCA()
+		if err != nil {
+			return fmt.Errorf("failed to generate MITM CA: %w", err)
+		}
+
+		bundlePath, err := mitm.MergeCACertBundle(ca.CertPEM)
+		if err != nil {
+			log.Printf("WARNING: could not merge CA bundle: %v (MITM may not work with rustls clients)", err)
+		}
+
+		proxyAddr := fmt.Sprintf("127.0.0.1:%d", opts.ProxyPort)
+		mitmProxy = mitm.NewProxy(mitm.ProxyConfig{
+			CA:         ca,
+			ListenAddr: proxyAddr,
+			OnEvent: func(event mitm.CapturedEvent) {
+				log.Printf("[MITM] %s %s %s %s", event.Phase, event.Method, event.URL, event.Source)
+			},
+		})
+		if err := mitmProxy.Start(); err != nil {
+			return fmt.Errorf("failed to start MITM proxy: %w", err)
+		}
+		log.Printf("MITM proxy enabled on %s", mitmProxy.Addr())
+		if bundlePath != "" {
+			log.Printf("Set these env vars for CLI tools:")
+			log.Printf("  HTTPS_PROXY=http://%s", mitmProxy.Addr())
+			log.Printf("  HTTP_PROXY=http://%s", mitmProxy.Addr())
+			log.Printf("  SSL_CERT_FILE=%s", bundlePath)
+		}
+	}
+
 	// Graceful shutdown
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -139,6 +177,9 @@ func runServer(opts *ServerOpts) error {
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Printf("Shutdown error: %s", err)
+	}
+	if mitmProxy != nil {
+		mitmProxy.Stop()
 	}
 	return nil
 }
