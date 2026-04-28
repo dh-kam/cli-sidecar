@@ -69,36 +69,55 @@ func canonicalToPrompt(req *transformer.Request) string {
 }
 
 // ginSelectToolForModel picks an appropriate adapter tool for the given model name.
+// It first checks for an X-Instance header, then falls back to service-based routing.
 func (s *GinServer) ginSelectToolForModel(c *gin.Context, model string) (string, bool) {
-	var candidates []string
-	if strings.Contains(strings.ToLower(model), "gpt") ||
-		strings.Contains(strings.ToLower(model), "o1") ||
-		strings.Contains(strings.ToLower(model), "o3") ||
-		strings.Contains(strings.ToLower(model), "o4") {
-		candidates = []string{"chatgpt", "openai", "chatgpt-tmux"}
-	} else if strings.Contains(strings.ToLower(model), "claude") ||
-		strings.Contains(strings.ToLower(model), "anthropic") {
-		candidates = []string{"claude", "anthropic", "claude-tmux"}
-	} else if strings.Contains(strings.ToLower(model), "gemini") {
-		candidates = []string{model, "gemini", "gemini-tmux"}
-	} else {
-		candidates = []string{model, "gemini", "gemini-tmux", "claude", "chatgpt"}
-	}
-
-	for _, name := range candidates {
-		a, err := s.registry.Get(name)
+	// 1. Explicit instance selection via header
+	if instance := c.GetHeader("X-Instance"); instance != "" {
+		a, err := s.registry.Get(instance)
 		if err != nil {
-			continue
+			c.JSON(http.StatusNotFound, errorResponse{
+				Error: "instance not found: " + instance, Code: "instance_not_found", Status: http.StatusNotFound,
+			})
+			return "", false
 		}
-		if a.Available() {
-			return name, true
+		if !a.Available() {
+			c.JSON(http.StatusServiceUnavailable, errorResponse{
+				Error: "instance not available: " + instance, Code: "instance_unavailable", Status: http.StatusServiceUnavailable,
+			})
+			return "", false
 		}
+		return instance, true
 	}
 
-	c.JSON(http.StatusServiceUnavailable, errorResponse{
-		Error: "no available sidecar tool for model: " + model, Code: "no_available_tool", Status: http.StatusServiceUnavailable,
-	})
-	return "", false
+	// 2. Resolve service from model name
+	service := s.resolveService(model)
+	if service == "" {
+		c.JSON(http.StatusServiceUnavailable, errorResponse{
+			Error: "no available sidecar tool for model: " + model, Code: "no_available_tool", Status: http.StatusServiceUnavailable,
+		})
+		return "", false
+	}
+
+	// 3. Select instance from service pool
+	name, err := s.registry.SelectByService(service, s.options.ToolSelectionStrategy)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, errorResponse{
+			Error: err.Error(), Code: "no_available_tool", Status: http.StatusServiceUnavailable,
+		})
+		return "", false
+	}
+	return name, true
+}
+
+// resolveService maps a model name to a service type using ModelServiceMap.
+func (s *GinServer) resolveService(model string) string {
+	lower := strings.ToLower(model)
+	for pattern, service := range s.options.ModelServiceMap {
+		if strings.Contains(lower, pattern) {
+			return service
+		}
+	}
+	return ""
 }
 
 // ginWriteSSE writes a Server-Sent Event to the gin response writer.

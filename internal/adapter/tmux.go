@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Bhattisahb121/cli-sidecar/internal/ansi"
 	"github.com/Bhattisahb121/cli-sidecar/internal/config"
 )
 
@@ -188,8 +189,9 @@ func (a *TmuxAdapter) waitForOutput(ctx context.Context, baseline, prompt, doneM
 }
 
 func (a *TmuxAdapter) capture(ctx context.Context) (string, error) {
+	mode := ansi.OutputMode(a.cfg.OutputMode)
 	args := []string{"capture-pane", "-p"}
-	if a.cfg.CaptureANSI {
+	if mode == ansi.ModeANSI || mode == ansi.ModeMarkdown {
 		args = append(args, "-e")
 	}
 	args = append(args, "-J", "-t", a.target, "-S", fmt.Sprintf("-%d", captureLines(a.cfg.CaptureLines)))
@@ -202,8 +204,13 @@ func (a *TmuxAdapter) capture(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	out := stdout.String()
-	if !a.cfg.CaptureANSI {
-		out = stripANSI(out)
+	switch mode {
+	case ansi.ModeANSI:
+		// preserve raw ANSI
+	case ansi.ModeMarkdown:
+		out = ansi.ConvertString(out)
+	default:
+		out = ansi.Strip(out)
 	}
 	return normalizeTerminalText(out), nil
 }

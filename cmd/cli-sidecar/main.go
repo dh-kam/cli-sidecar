@@ -134,11 +134,13 @@ func runServer(opts *ServerOpts) error {
 	sessionMgr.StartCleanup(cleanupCtx, time.Minute)
 
 	srv := server.NewGinServerWithOptions(registry, sessionMgr, cfg.Host, cfg.Port, server.Options{
-		AuthToken:         cfg.AuthToken,
-		MaxRequestBytes:   cfg.MaxRequestBytes,
-		MaxPromptBytes:    cfg.MaxPromptBytes,
-		MaxConcurrentRuns: cfg.MaxConcurrentRuns,
-		MaxHookEvents:     cfg.MaxHookEvents,
+		AuthToken:             cfg.AuthToken,
+		MaxRequestBytes:       cfg.MaxRequestBytes,
+		MaxPromptBytes:        cfg.MaxPromptBytes,
+		MaxConcurrentRuns:     cfg.MaxConcurrentRuns,
+		MaxHookEvents:         cfg.MaxHookEvents,
+		ToolSelectionStrategy: cfg.ToolSelectionStrategy,
+		ModelServiceMap:       cfg.ModelServiceMap,
 	})
 
 	startMITMEventForwarders(srv)

@@ -13,11 +13,13 @@ import (
 
 // Options holds runtime limits for the server.
 type Options struct {
-	AuthToken         string
-	MaxRequestBytes   int64
-	MaxPromptBytes    int
-	MaxConcurrentRuns int
-	MaxHookEvents     int
+	AuthToken             string
+	MaxRequestBytes       int64
+	MaxPromptBytes        int
+	MaxConcurrentRuns     int
+	MaxHookEvents         int
+	ToolSelectionStrategy string
+	ModelServiceMap       map[string]string
 }
 
 func normalizeOptions(options Options) Options {
@@ -32,6 +34,16 @@ func normalizeOptions(options Options) Options {
 	}
 	if options.MaxHookEvents <= 0 {
 		options.MaxHookEvents = 1000
+	}
+	if options.ToolSelectionStrategy == "" {
+		options.ToolSelectionStrategy = "first"
+	}
+	if options.ModelServiceMap == nil {
+		options.ModelServiceMap = map[string]string{
+			"claude": "claude", "anthropic": "claude",
+			"gpt": "codex", "o1": "codex", "o3": "codex", "o4": "codex", "chatgpt": "codex", "openai": "codex",
+			"gemini": "gemini",
+		}
 	}
 	return options
 }

@@ -178,7 +178,7 @@ func (a *GenericAdapter) Stream(ctx context.Context, prompt string) (<-chan Stre
 		stderrErr := <-stderrDone
 
 		if scanErr != nil {
-			sendChunk(ctx, ch, StreamChunk{Error: scanErr.Error(), Done: true})
+			ch <- StreamChunk{Error: scanErr.Error(), Done: true}
 			return
 		}
 		if stderrErr != nil {

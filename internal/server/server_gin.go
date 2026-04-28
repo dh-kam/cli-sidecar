@@ -541,19 +541,20 @@ func (s *GinServer) ginDecodeGeminiRequest(c *gin.Context) (geminiGenerateConten
 }
 
 func (s *GinServer) ginSelectGeminiTool(c *gin.Context, model string) (string, bool) {
-	candidates := []string{model, "gemini", "gemini-tmux", "gemini-pty"}
-	for _, name := range candidates {
-		a, err := s.registry.Get(name)
-		if err != nil {
-			continue
+	if instance := c.GetHeader("X-Instance"); instance != "" {
+		a, err := s.registry.Get(instance)
+		if err != nil || !a.Available() {
+			ginWriteGeminiError(c, http.StatusNotFound, "NOT_FOUND", "instance not found: "+instance)
+			return "", false
 		}
-		if !a.Available() {
-			continue
-		}
-		return name, true
+		return instance, true
 	}
-	ginWriteGeminiError(c, http.StatusServiceUnavailable, "UNAVAILABLE", "no available Gemini sidecar tool")
-	return "", false
+	name, err := s.registry.SelectByService("gemini", s.options.ToolSelectionStrategy)
+	if err != nil {
+		ginWriteGeminiError(c, http.StatusServiceUnavailable, "UNAVAILABLE", "no available Gemini sidecar tool")
+		return "", false
+	}
+	return name, true
 }
 
 func ginWriteGeminiError(c *gin.Context, status int, geminiStatus, msg string) {

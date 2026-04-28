@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bhattisahb121/cli-sidecar/internal/ansi"
 	"github.com/Bhattisahb121/cli-sidecar/internal/config"
 	"github.com/creack/pty"
 )
@@ -102,7 +103,7 @@ func (a *PTYAdapter) run(ctx context.Context, cancel context.CancelFunc, cmd *ex
 	var outputBytes int64
 	if err := a.waitForPTYReady(ctx, readCh, &raw, &outputBytes); err != nil {
 		a.cancelPTY(cmd, ptmx)
-		clean := cleanPTYOutput(raw.String(), prompt, "", a.cfg.CaptureANSI)
+		clean := cleanPTYOutput(raw.String(), prompt, "", ansi.OutputMode(a.cfg.OutputMode))
 		if clean != "" {
 			sendChunk(context.Background(), ch, StreamChunk{Text: clean})
 		}
@@ -125,7 +126,7 @@ func (a *PTYAdapter) run(ctx context.Context, cancel context.CancelFunc, cmd *ex
 		select {
 		case <-ctx.Done():
 			a.cancelPTY(cmd, ptmx)
-			clean := cleanPTYOutput(raw.String(), prompt, doneMarker, a.cfg.CaptureANSI)
+			clean := cleanPTYOutput(raw.String(), prompt, doneMarker, ansi.OutputMode(a.cfg.OutputMode))
 			if clean != "" {
 				sendChunk(context.Background(), ch, StreamChunk{Text: clean})
 			}
@@ -134,7 +135,7 @@ func (a *PTYAdapter) run(ctx context.Context, cancel context.CancelFunc, cmd *ex
 			return
 		case err := <-waitDone:
 			_ = ptmx.Close()
-			clean := cleanPTYOutput(raw.String(), prompt, doneMarker, a.cfg.CaptureANSI)
+			clean := cleanPTYOutput(raw.String(), prompt, doneMarker, ansi.OutputMode(a.cfg.OutputMode))
 			if clean != "" {
 				sendChunk(ctx, ch, StreamChunk{Text: clean})
 			}
@@ -165,7 +166,7 @@ func (a *PTYAdapter) run(ctx context.Context, cancel context.CancelFunc, cmd *ex
 			outputBytes += int64(len(read.Text))
 			if a.cfg.MaxOutputBytes > 0 && outputBytes > a.cfg.MaxOutputBytes {
 				a.cancelPTY(cmd, ptmx)
-				clean := cleanPTYOutput(raw.String(), prompt, doneMarker, a.cfg.CaptureANSI)
+				clean := cleanPTYOutput(raw.String(), prompt, doneMarker, ansi.OutputMode(a.cfg.OutputMode))
 				if clean != "" {
 					sendChunk(ctx, ch, StreamChunk{Text: truncateString(clean, a.cfg.MaxOutputBytes)})
 				}
@@ -175,7 +176,7 @@ func (a *PTYAdapter) run(ctx context.Context, cancel context.CancelFunc, cmd *ex
 			}
 			if markerCompleted(raw.String(), doneMarker) {
 				a.cancelPTY(cmd, ptmx)
-				clean := cleanPTYOutput(raw.String(), prompt, doneMarker, a.cfg.CaptureANSI)
+				clean := cleanPTYOutput(raw.String(), prompt, doneMarker, ansi.OutputMode(a.cfg.OutputMode))
 				if clean != "" {
 					sendChunk(ctx, ch, StreamChunk{Text: clean})
 				}
@@ -255,10 +256,15 @@ func (a *PTYAdapter) buildInteractivePrompt(prompt, doneMarker string) string {
 	return text
 }
 
-func cleanPTYOutput(text, prompt, doneMarker string, keepANSI bool) string {
+func cleanPTYOutput(text, prompt, doneMarker string, mode ansi.OutputMode) string {
 	text = normalizeTerminalText(text)
-	if !keepANSI {
-		text = stripANSI(text)
+	switch mode {
+	case ansi.ModeANSI:
+		// preserve raw ANSI
+	case ansi.ModeMarkdown:
+		text = ansi.ConvertString(text)
+	default:
+		text = ansi.Strip(text)
 	}
 	return cleanTmuxOutput(text, prompt, doneMarker)
 }

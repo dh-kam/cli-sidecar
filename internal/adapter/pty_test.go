@@ -51,6 +51,7 @@ func TestPTYAdapterCaptureANSI(t *testing.T) {
 		Args:                  []string{script, "ansi"},
 		Enabled:               true,
 		CaptureANSI:           true,
+			OutputMode:            "ansi",
 		MaxOutputBytes:        4096,
 		RequestTimeoutSeconds: 3,
 		Submit:                "\n",
@@ -65,7 +66,7 @@ func TestPTYAdapterCaptureANSI(t *testing.T) {
 		t.Fatalf("ANSI output was not preserved: %q", resp.Output)
 	}
 
-	a.cfg.CaptureANSI = false
+	a.cfg.OutputMode = ""
 	resp, err = a.Execute(context.Background(), "Reply exactly: ANSI_PTY")
 	if err != nil {
 		t.Fatalf("Execute returned transport error: %v", err)

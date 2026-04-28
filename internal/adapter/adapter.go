@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"sort"
+	"strings"
+	"sync/atomic"
 
 	"github.com/Bhattisahb121/cli-sidecar/internal/config"
 )
@@ -39,12 +41,18 @@ type Adapter interface {
 
 // Registry holds all registered adapters.
 type Registry struct {
-	adapters map[string]Adapter
+	adapters   map[string]Adapter
+	byService  map[string][]string
+	rrCounters map[string]*atomic.Uint64
 }
 
 // NewRegistry creates a registry and initializes adapters from config.
 func NewRegistry(tools []config.ToolConfig) *Registry {
-	r := &Registry{adapters: make(map[string]Adapter)}
+	r := &Registry{
+		adapters:   make(map[string]Adapter),
+		byService:  make(map[string][]string),
+		rrCounters: make(map[string]*atomic.Uint64),
+	}
 
 	for _, t := range tools {
 		if !t.Enabled {
@@ -69,6 +77,12 @@ func NewRegistry(tools []config.ToolConfig) *Registry {
 			continue
 		}
 		r.adapters[t.Name] = a
+		r.byService[t.Service] = append(r.byService[t.Service], t.Name)
+	}
+
+	for svc := range r.byService {
+		r.rrCounters[svc] = &atomic.Uint64{}
+		sort.Strings(r.byService[svc])
 	}
 
 	return r
@@ -76,20 +90,88 @@ func NewRegistry(tools []config.ToolConfig) *Registry {
 
 // NewRegistryFromAdapters creates a registry from already constructed adapters.
 func NewRegistryFromAdapters(adapters ...Adapter) *Registry {
-	r := &Registry{adapters: make(map[string]Adapter)}
+	r := &Registry{
+		adapters:   make(map[string]Adapter),
+		byService:  make(map[string][]string),
+		rrCounters: make(map[string]*atomic.Uint64),
+	}
 	for _, a := range adapters {
-		r.adapters[a.Name()] = a
+		name := a.Name()
+		r.adapters[name] = a
+		svc := inferServiceFromName(name)
+		r.byService[svc] = append(r.byService[svc], name)
+	}
+	for svc := range r.byService {
+		r.rrCounters[svc] = &atomic.Uint64{}
+		sort.Strings(r.byService[svc])
 	}
 	return r
 }
 
-// Get returns an adapter by name.
+// inferServiceFromName derives the service type from an adapter name.
+func inferServiceFromName(name string) string {
+	lower := strings.ToLower(name)
+	if strings.Contains(lower, "claude") || strings.Contains(lower, "anthropic") {
+		return "claude"
+	}
+	if strings.Contains(lower, "codex") || strings.Contains(lower, "chatgpt") || strings.Contains(lower, "openai") {
+		return "codex"
+	}
+	if strings.Contains(lower, "gemini") {
+		return "gemini"
+	}
+	return name
+}
+
+// Get returns an adapter by exact name.
 func (r *Registry) Get(name string) (Adapter, error) {
 	a, ok := r.adapters[name]
 	if !ok {
 		return nil, fmt.Errorf("adapter not found: %s", name)
 	}
 	return a, nil
+}
+
+// GetByService returns all adapter names registered under a service type.
+func (r *Registry) GetByService(service string) []string {
+	return r.byService[service]
+}
+
+// GetByServiceAvailable returns available adapter names for a service.
+func (r *Registry) GetByServiceAvailable(service string) []string {
+	names := r.byService[service]
+	var avail []string
+	for _, n := range names {
+		if a, ok := r.adapters[n]; ok && a.Available() {
+			avail = append(avail, n)
+		}
+	}
+	return avail
+}
+
+// SelectByService picks one adapter name from a service using the given strategy.
+// Strategies: "first", "round-robin", "random".
+func (r *Registry) SelectByService(service, strategy string) (string, error) {
+	candidates := r.GetByServiceAvailable(service)
+	if len(candidates) == 0 {
+		return "", fmt.Errorf("no available adapter for service: %s", service)
+	}
+
+	switch strategy {
+	case "round-robin":
+		counter := r.rrCounters[service]
+		if counter == nil {
+			return candidates[0], nil
+		}
+		idx := counter.Add(1) - 1
+		return candidates[int(idx)%len(candidates)], nil
+	case "random":
+		// Simple fast random without importing math/rand
+		idx := r.rrCounters[service].Add(1) - 1
+		return candidates[int(idx*7+3)%len(candidates)], nil
+	default: // "first"
+		return candidates[0], nil
+	}
 }
 
 // List returns all registered adapter names.

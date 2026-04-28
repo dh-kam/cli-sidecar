@@ -75,6 +75,7 @@ func TestTmuxAdapterCaptureANSI(t *testing.T) {
 		Type:                  config.ToolTypeTmux,
 		TmuxTarget:            "llm-gemini",
 		CaptureANSI:           true,
+			OutputMode:            "ansi",
 		CaptureLines:          40,
 		SettleMS:              10,
 		RequestTimeoutSeconds: 3,
