@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math/big"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -78,18 +77,24 @@ func GenerateCA() (*CA, error) {
 	}, nil
 }
 
-// MergeCACertBundle creates a temporary PEM file that contains both the system
-// CA certificates and the provided MITM CA certificate. This is required because
-// rustls-native-certs treats SSL_CERT_FILE as a complete replacement for the
-// system trust store, not an addition.
+// MergeCACertBundle creates a unique temporary PEM file that contains both the
+// system CA certificates and the provided MITM CA certificate. This is required
+// because rustls-native-certs treats SSL_CERT_FILE as a complete replacement for
+// the system trust store, not an addition.
+//
+// The caller is responsible for removing the returned path when no longer needed
+// (e.g. via os.Remove).
 func MergeCACertBundle(mitmCACertPEM []byte) (string, error) {
 	systemCerts, err := loadSystemCACerts()
 	if err != nil {
 		return "", fmt.Errorf("load system CA certs: %w", err)
 	}
 
-	tmpDir := os.TempDir()
-	bundlePath := filepath.Join(tmpDir, "cli-sidecar-ca-bundle.pem")
+	f, err := os.CreateTemp("", "cli-sidecar-ca-bundle-*.pem")
+	if err != nil {
+		return "", fmt.Errorf("create temp file: %w", err)
+	}
+	bundlePath := f.Name()
 
 	var bundle []byte
 	bundle = append(bundle, systemCerts...)
@@ -98,8 +103,14 @@ func MergeCACertBundle(mitmCACertPEM []byte) (string, error) {
 	}
 	bundle = append(bundle, mitmCACertPEM...)
 
-	if err := os.WriteFile(bundlePath, bundle, 0600); err != nil {
+	if _, err := f.Write(bundle); err != nil {
+		f.Close()
+		os.Remove(bundlePath)
 		return "", fmt.Errorf("write CA bundle: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(bundlePath)
+		return "", fmt.Errorf("close CA bundle file: %w", err)
 	}
 
 	return bundlePath, nil

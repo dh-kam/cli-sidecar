@@ -157,7 +157,7 @@ func (a *GenericAdapter) Stream(ctx context.Context, prompt string) (<-chan Stre
 			outputBytes += int64(len(text))
 			if a.cfg.MaxOutputBytes > 0 && outputBytes > a.cfg.MaxOutputBytes {
 				killProcessGroup(cmd)
-				sendChunk(ctx, ch, StreamChunk{Error: errOutputTooLarge.Error(), Done: true})
+				ch <- StreamChunk{Error: errOutputTooLarge.Error(), Done: true}
 				_ = cmd.Wait()
 				<-stderrDone
 				return
@@ -165,7 +165,7 @@ func (a *GenericAdapter) Stream(ctx context.Context, prompt string) (<-chan Stre
 			select {
 			case <-ctx.Done():
 				killProcessGroup(cmd)
-				sendChunk(ctx, ch, StreamChunk{Error: "cancelled", Done: true})
+				ch <- StreamChunk{Error: "cancelled", Done: true}
 				_ = cmd.Wait()
 				<-stderrDone
 				return

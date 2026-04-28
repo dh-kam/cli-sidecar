@@ -111,6 +111,20 @@ func runServer(opts *ServerOpts) error {
 
 	registry := adapter.NewRegistry(cfg.Tools)
 
+	// Start MITM event forwarding for adapters with embedded proxies
+	startMITMEventForwarders := func(srv interface{ AddMITMEvent(mitm.CapturedEvent) }) {
+		for _, name := range registry.List() {
+			a, _ := registry.Get(name)
+			if ma, ok := a.(*adapter.MitmAdapter); ok {
+				go func(ma *adapter.MitmAdapter) {
+					for event := range ma.Events() {
+						srv.AddMITMEvent(event)
+					}
+				}(ma)
+			}
+		}
+	}
+
 	log.Printf("Registered tools: %v", registry.List())
 	log.Printf("Available tools: %v", registry.ListAvailable())
 
@@ -127,7 +141,9 @@ func runServer(opts *ServerOpts) error {
 		MaxHookEvents:     cfg.MaxHookEvents,
 	})
 
-	// Start MITM proxy if enabled
+	startMITMEventForwarders(srv)
+
+	// Start MITM proxy if enabled (standalone mode for testing)
 	var mitmProxy *mitm.Proxy
 	if opts.EnableProxy {
 		ca, err := mitm.GenerateCA()
@@ -164,20 +180,28 @@ func runServer(opts *ServerOpts) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
+	serverErr := make(chan error, 1)
 	go func() {
 		if err := srv.Start(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Server error: %s", err)
+			serverErr <- err
 		}
 	}()
 
-	sig := <-sigCh
-	log.Printf("Received %s, shutting down...", sig)
+	var sig os.Signal
+	select {
+	case sig = <-sigCh:
+	case err := <-serverErr:
+		log.Printf("Server error: %s", err)
+		sig = syscall.SIGTERM
+	}
+	log.Printf("Shutting down (%s)...", sig)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Printf("Shutdown error: %s", err)
 	}
+	registry.Shutdown()
 	if mitmProxy != nil {
 		mitmProxy.Stop()
 	}

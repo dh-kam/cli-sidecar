@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Bhattisahb121/cli-sidecar/internal/adapter"
+	"github.com/Bhattisahb121/cli-sidecar/internal/mitm"
 	"github.com/Bhattisahb121/cli-sidecar/internal/session"
 )
 
@@ -166,7 +167,9 @@ func (s *GinServer) ginAuthMiddleware() gin.HandlerFunc {
 		}
 
 		// Check query param, x-goog-api-key, x-api-key
-		if c.Query("key") == token || c.GetHeader("x-goog-api-key") == token || c.GetHeader("x-api-key") == token {
+		if subtle.ConstantTimeCompare([]byte(c.Query("key")), []byte(token)) == 1 ||
+			subtle.ConstantTimeCompare([]byte(c.GetHeader("x-goog-api-key")), []byte(token)) == 1 ||
+			subtle.ConstantTimeCompare([]byte(c.GetHeader("x-api-key")), []byte(token)) == 1 {
 			c.Next()
 			return
 		}
@@ -199,6 +202,27 @@ func isAllowedOriginGin(origin string) bool {
 
 func (s *GinServer) ginHandleHealth(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+// AddMITMEvent adds a captured MITM event to the hook event store.
+func (s *GinServer) AddMITMEvent(event mitm.CapturedEvent) {
+	var headers json.RawMessage
+	if len(event.Headers) > 0 {
+		headers, _ = json.Marshal(event.Headers)
+	}
+	s.hookEvents.add(hookHTTPEvent{
+		Time:      event.Time,
+		Source:    event.Source,
+		Layer:     event.Layer,
+		Phase:     event.Phase,
+		RequestID: event.RequestID,
+		Method:    event.Method,
+		URL:       event.URL,
+		Status:    event.Status,
+		Headers:   headers,
+		Body:      event.Body,
+		Truncated: event.Truncated,
+	})
 }
 
 func (s *GinServer) ginHandleListTools(c *gin.Context) {
@@ -424,7 +448,7 @@ func (s *GinServer) ginHandleGeminiGenerateContent(c *gin.Context, tool, prompt 
 		return
 	}
 
-	c.JSON(http.StatusOK, newGeminiTextResponse(current.Output))
+	c.JSON(http.StatusOK, newGeminiTextResponseWithFinish(current.Output, "STOP"))
 }
 
 func (s *GinServer) ginHandleGeminiStreamGenerateContent(c *gin.Context, tool, prompt string, tempFiles []string) {
@@ -454,6 +478,8 @@ func (s *GinServer) ginHandleGeminiStreamGenerateContent(c *gin.Context, tool, p
 			return
 		case chunk, ok := <-ch:
 			if !ok {
+				writeGeminiSSE(c.Writer, newGeminiTextResponseWithFinish("", "STOP"))
+				c.Writer.Flush()
 				return
 			}
 			if chunk.Error != "" {
@@ -467,6 +493,8 @@ func (s *GinServer) ginHandleGeminiStreamGenerateContent(c *gin.Context, tool, p
 				c.Writer.Flush()
 			}
 			if chunk.Done {
+				writeGeminiSSE(c.Writer, newGeminiTextResponseWithFinish("", "STOP"))
+				c.Writer.Flush()
 				return
 			}
 		}

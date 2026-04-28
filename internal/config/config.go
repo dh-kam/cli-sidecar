@@ -46,6 +46,7 @@ const (
 	ToolTypeGeneric = "generic"
 	ToolTypeTmux    = "tmux"
 	ToolTypePty     = "pty"
+	ToolTypeMitm    = "mitm"
 
 	DefaultMaxRequestBytes   int64 = 16 << 20 // 16 MiB (supports image uploads)
 	DefaultMaxPromptBytes          = 512 << 10 // 512 KiB
@@ -90,6 +91,7 @@ func DefaultConfig() *Config {
 			},
 			{
 				Name:           "codex",
+				Type:           ToolTypeMitm,
 				Command:        "codex",
 				Args:           []string{"exec"},
 				Enabled:        true,
@@ -117,7 +119,10 @@ func DefaultConfig() *Config {
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return DefaultConfig(), nil
+		if os.IsNotExist(err) {
+			return DefaultConfig(), nil
+		}
+		return nil, fmt.Errorf("read config: %w", err)
 	}
 
 	var cfg Config

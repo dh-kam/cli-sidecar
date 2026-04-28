@@ -106,3 +106,39 @@ func TestRegistryListIsSorted(t *testing.T) {
 		t.Fatalf("List = %v, want %v", got, want)
 	}
 }
+
+func TestRegistryCreatesMitmAdapter(t *testing.T) {
+	registry := NewRegistry([]config.ToolConfig{
+		{Name: "codex-mitm", Type: config.ToolTypeMitm, Command: "echo", Enabled: true},
+	})
+
+	got, err := registry.Get("codex-mitm")
+	if err != nil {
+		t.Fatalf("mitm adapter missing: %v", err)
+	}
+	ma, ok := got.(*MitmAdapter)
+	if !ok {
+		t.Fatalf("adapter type = %T, want *MitmAdapter", got)
+	}
+	defer ma.Close()
+}
+
+func TestRegistryShutdownClosesMitmAdapters(t *testing.T) {
+	registry := NewRegistry([]config.ToolConfig{
+		{Name: "mitm-shutdown", Type: config.ToolTypeMitm, Command: "echo", Enabled: true},
+	})
+
+	got, err := registry.Get("mitm-shutdown")
+	if err != nil {
+		t.Fatalf("mitm adapter missing: %v", err)
+	}
+	ma := got.(*MitmAdapter)
+
+	registry.Shutdown()
+
+	// After shutdown, events channel should be closed
+	_, ok := <-ma.Events()
+	if ok {
+		t.Fatal("events channel should be closed after Registry.Shutdown()")
+	}
+}

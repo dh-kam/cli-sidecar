@@ -187,7 +187,21 @@ func newGeminiTextResponse(text string) geminiGenerateContentResponse {
 					Role:  "model",
 					Parts: []geminiPart{{Text: text}},
 				},
-				FinishReason: "STOP",
+				Index: 0,
+			},
+		},
+	}
+}
+
+func newGeminiTextResponseWithFinish(text, finishReason string) geminiGenerateContentResponse {
+	return geminiGenerateContentResponse{
+		Candidates: []geminiCandidate{
+			{
+				Content: geminiContent{
+					Role:  "model",
+					Parts: []geminiPart{{Text: text}},
+				},
+				FinishReason: finishReason,
 				Index:        0,
 			},
 		},

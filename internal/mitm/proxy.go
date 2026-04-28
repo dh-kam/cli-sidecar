@@ -41,6 +41,7 @@ type Proxy struct {
 	maxBodyBytes int
 	wg           sync.WaitGroup
 	done         chan struct{}
+	transport    *http.Transport
 }
 
 // ProxyConfig holds configuration for the MITM proxy.
@@ -65,6 +66,11 @@ func NewProxy(cfg ProxyConfig) *Proxy {
 		addr:         cfg.ListenAddr,
 		maxBodyBytes: cfg.MaxBodyBytes,
 		done:         make(chan struct{}),
+		transport: &http.Transport{
+			TLSClientConfig: &tls.Config{},
+			IdleConnTimeout: 90 * time.Second,
+			MaxIdleConns:    100,
+		},
 	}
 }
 
@@ -229,13 +235,11 @@ func (p *Proxy) proxyRequest(clientWriter io.Writer, req *http.Request, source s
 	}
 
 	// Forward request to the real server
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{},
-	}
-	resp, err := transport.RoundTrip(req)
+	resp, err := p.transport.RoundTrip(req)
 	if err != nil {
 		log.Printf("mitm forward to %s: %v", req.URL.Host, err)
-		errResp := fmt.Sprintf("HTTP/1.1 502 Bad Gateway\r\nContent-Length: %d\r\n\r\n%s", len(err.Error()), err.Error())
+		errMsg := "upstream connection failed"
+		errResp := fmt.Sprintf("HTTP/1.1 502 Bad Gateway\r\nContent-Length: %d\r\n\r\n%s", len(errMsg), errMsg)
 		clientWriter.Write([]byte(errResp))
 		return
 	}
@@ -256,7 +260,7 @@ func (p *Proxy) proxyRequest(clientWriter io.Writer, req *http.Request, source s
 
 	// Write response back to client, streaming the body through
 	var respLine strings.Builder
-	respLine.WriteString(fmt.Sprintf("HTTP/%d.%d %d %s\r\n", resp.ProtoMajor, resp.ProtoMinor, resp.StatusCode, resp.Status))
+	respLine.WriteString(fmt.Sprintf("HTTP/%d.%d %d %s\r\n", resp.ProtoMajor, resp.ProtoMinor, resp.StatusCode, http.StatusText(resp.StatusCode)))
 	for key, vals := range resp.Header {
 		for _, val := range vals {
 			respLine.WriteString(fmt.Sprintf("%s: %s\r\n", key, val))
@@ -266,7 +270,7 @@ func (p *Proxy) proxyRequest(clientWriter io.Writer, req *http.Request, source s
 	clientWriter.Write([]byte(respLine.String()))
 
 	// Stream body through to client
-	io.Copy(clientWriter, resp.Body)
+	io.Copy(clientWriter, io.LimitReader(resp.Body, int64(p.maxBodyBytes)))
 }
 
 func flattenHeaders(h http.Header) map[string]string {

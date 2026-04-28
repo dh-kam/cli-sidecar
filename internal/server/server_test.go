@@ -607,8 +607,9 @@ func TestGeminiStreamGenerateContentCompatibleEndpoint(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"one\"}]},\"finishReason\":\"STOP\",\"index\":0}]}\n\n",
-		"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"two\"}]},\"finishReason\":\"STOP\",\"index\":0}]}\n\n",
+		"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"one\"}]},\"index\":0}]}\n\n",
+		"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"two\"}]},\"index\":0}]}\n\n",
+		"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{}]},\"finishReason\":\"STOP\",\"index\":0}]}\n\n",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("stream body missing %q:\n%s", want, body)

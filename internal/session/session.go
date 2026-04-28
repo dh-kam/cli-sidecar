@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	crypto_rand "crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"sync"
@@ -46,6 +48,12 @@ type Manager struct {
 	ttl      time.Duration
 }
 
+func generateSessionID() string {
+	var b [16]byte
+	crypto_rand.Read(b[:])
+	return "sess_" + hex.EncodeToString(b[:])
+}
+
 // NewManager creates a new session manager.
 func NewManager(registry *adapter.Registry) *Manager {
 	return NewManagerWithTTL(registry, 0)
@@ -70,8 +78,7 @@ func (m *Manager) Create(tool, prompt string) (Session, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 
 	m.mu.Lock()
-	m.counter++
-	id := fmt.Sprintf("sess_%d_%d", time.Now().Unix(), m.counter)
+	id := generateSessionID()
 	rec := &record{
 		session: Session{
 			ID:        id,
@@ -120,8 +127,7 @@ func (m *Manager) Stream(tool, prompt string) (string, <-chan adapter.StreamChun
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 
 	m.mu.Lock()
-	m.counter++
-	id := fmt.Sprintf("sess_%d_%d", time.Now().Unix(), m.counter)
+	id := generateSessionID()
 	rec := &record{
 		session: Session{
 			ID:        id,

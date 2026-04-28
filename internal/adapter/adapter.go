@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"fmt"
+	"log"
 	"sort"
 
 	"github.com/Bhattisahb121/cli-sidecar/internal/config"
@@ -57,6 +58,13 @@ func NewRegistry(tools []config.ToolConfig) *Registry {
 			a = NewTmuxAdapter(t)
 		case config.ToolTypePty:
 			a = NewPTYAdapter(t)
+		case config.ToolTypeMitm:
+			ma, err := NewMitmAdapter(t)
+			if err != nil {
+				log.Printf("WARNING: failed to create MITM adapter for %q: %v", t.Name, err)
+				continue
+			}
+			a = ma
 		default:
 			continue
 		}
@@ -104,4 +112,13 @@ func (r *Registry) ListAvailable() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// Shutdown gracefully stops any adapters that own resources (e.g., MITM proxies).
+func (r *Registry) Shutdown() {
+	for _, a := range r.adapters {
+		if closer, ok := a.(interface{ Close() error }); ok {
+			closer.Close()
+		}
+	}
 }

@@ -101,8 +101,11 @@ func TestGenericAdapterStreamCancellation(t *testing.T) {
 	for chunk := range ch {
 		last = chunk
 	}
-	if !last.Done || last.Error == "" {
-		t.Fatalf("expected cancellation error chunk, got %+v", last)
+	if !last.Done {
+		t.Fatalf("expected final Done chunk, got %+v", last)
+	}
+	if last.Error == "" {
+		t.Fatalf("expected cancellation error, got %+v", last)
 	}
 }
 
